@@ -1,0 +1,21 @@
+knowledge_base_file: data/knowledge_base.txt
+embeddings_cache_file: data/embeddings_cache.json
+llm_model: qwen3:8b
+embedding_model: qwen3-embedding
+max_context_documents: 7
+system_message: You are a helpful AI assistant specialized in analyzing and extracting
+  useful information from documents. Provide accurate, relevant responses based on
+  the given context.
+ollama_config:
+  api_key: ollama
+  base_url: http://localhost:11434/v1
+  max_retries: 3
+  timeout: 30
+chunking_config:
+  max_chunk_size: 1000
+  overlap_size: 100
+  split_on_sentences: true
+retrieval_config:
+  max_results: 10
+  rerank_results: true
+  similarity_threshold: 0.5

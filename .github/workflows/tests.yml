@@ -1,0 +1,136 @@
+name: Tests and Quality Checks
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: [3.8, 3.9, "3.10", "3.11"]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - name: Cache dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install black isort mypy flake8
+
+    - name: Code formatting check
+      run: |
+        black --check src/ tests/ applications/ --line-length=100
+        isort --check-only src/ tests/ applications/ --profile=black
+
+    - name: Linting
+      run: |
+        flake8 src/ tests/ applications/ --max-line-length=100 --ignore=E203,W503
+
+    - name: Type checking
+      run: |
+        mypy src/ --ignore-missing-imports --disable-error-code=import
+      continue-on-error: true  # Type checking is not blocking for now
+
+    - name: Run unit tests
+      run: |
+        python run_tests.py --unit --coverage
+
+    - name: Run integration tests (without Ollama)
+      run: |
+        python run_tests.py --integration
+      continue-on-error: true  # Integration tests may fail without Ollama
+
+    - name: Upload coverage reports
+      uses: codecov/codecov-action@v3
+      with:
+        file: ./coverage.xml
+        fail_ci_if_error: false
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: "3.10"
+
+    - name: Install security tools
+      run: |
+        python -m pip install --upgrade pip
+        pip install bandit safety
+
+    - name: Security scan with bandit
+      run: |
+        bandit -r src/ -f json -o bandit-report.json
+      continue-on-error: true
+
+    - name: Check dependencies for security issues
+      run: |
+        safety check --json --output safety-report.json
+      continue-on-error: true
+
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: "3.10"
+
+    - name: Test package installation
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        
+    - name: Test application imports
+      run: |
+        python -c "from src.core.document_processor import DocumentProcessor; print('✅ Core imports work')"
+        python -c "from src.integrations.ollama_client import EnhancedOllamaClient; print('✅ Integration imports work')"
+        python -c "from src.interfaces.cli_manager import create_standard_cli_interface; print('✅ Interface imports work')"
+        python -c "from src.utils.configuration import ConfigurationManager; print('✅ Utility imports work')"
+
+    - name: Test configuration creation
+      run: |
+        python -c "
+from src.utils.configuration import ConfigurationManager, create_default_environment_file
+import os
+cm = ConfigurationManager()
+cm.create_sample_config_file('test_config.yaml')
+create_default_environment_file('test.env')
+assert os.path.exists('test_config.yaml')
+assert os.path.exists('test.env')
+print('✅ Configuration creation works')
+"
+
+    - name: Test CLI help (without execution)
+      run: |
+        python -c "
+import sys
+sys.path.append('.')
+from applications.document_chat import initialize_document_assistant
+from src.interfaces.cli_manager import create_standard_cli_interface
+cli = create_standard_cli_interface()
+print('✅ CLI initialization works')
+"
